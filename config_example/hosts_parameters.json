@@ -1,0 +1,26 @@
+{
+  "computer_class_1": {
+    "computer_1": {
+      "address": "192.168.100.103:22",
+      "user": "Student",
+      "key": "/path/to/keys/class_computers_key"
+    },
+    "computer_2": {
+      "address": "192.168.100.104:22",
+      "user": "Student",
+      "key": "/path/to/keys/class_computers_key"
+    }
+  },
+  "computer_class_2": {
+    "computer_1": {
+      "address": "192.168.100.105:22",
+      "user": "Student",
+      "key": "/path/to/keys/class_computers_key"
+    },
+    "computer_2": {
+      "address": "192.168.100.106:22",
+      "user": "Student",
+      "key": "/path/to/keys/class_computers_key"
+    }
+  }
+}

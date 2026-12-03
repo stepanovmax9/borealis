@@ -1,0 +1,1384 @@
+openapi: 3.2.1
+info:
+  title: Borealis API
+  description: Спецификация API ядра Borealis
+  version: 0.1.0
+servers:
+  - url: http://borealis/            
+    description: Сервер ядра Borealis на UNIX-сокете
+
+    
+paths:
+  /clusters:
+    get:
+      operationId: getClusters
+      summary: Получить список кластеров
+      description: Возвращает массив имён кластеров, зарегистрированных в ядре
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+              examples:
+                Success:
+                  description: Предоставлен список зарегистрированных кластеров
+                  value:
+                    - class_1
+                    - class_2
+                    - school_vdi_cluster
+                    
+    post:
+      operationId: createCluster
+      summary: Создать кластер
+      description: Создает кластер с заданными параметрами
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: 
+                - cluster_name
+              properties:
+                cluster_name:
+                  type: string
+                  description: Уникальное имя кластера
+                  minLength: 1
+            example:
+              cluster_name: class_1
+      responses:
+        '201':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Success:
+                  description: Кластер успешно зарегистрирован в ядре
+                  value:
+                    message: кластер успешно создан 
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterExists:
+                  description: Указано имя существующего кластера
+                  value:
+                    message: кластер с указанным именем уже существует
+
+  /clusters/{cluster_name}:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    get:
+      operationId: getClusterData
+      summary: Получить информацию о всем кластере
+      description: Возвращает данные о всех хостах кластера и их статусах
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ClusterData'
+              examples:
+                Success:
+                  description: Предоставлены данные всего кластера
+                  value:
+                    computer_1:
+                      address: '192.168.100.103:22'
+                      user: 'student-1'
+                      key: '/home/max/.ssh/class_computers_key'
+                      connected: false
+                    computer_2:
+                      address: '192.168.100.104:22'
+                      user: 'student-2'
+                      key: '/home/max/.ssh/class_computers_key'
+                      connected: false
+                  
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+
+    delete:
+      operationId: deleteCluster
+      summary: Безвозвратно удалить весь кластер
+      description: Полностью удаляет кластер, если в нем отсутствуют подключенные хосты
+      responses:
+        '200':
+          description: Успешное удаление
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Success:
+                  value:
+                    message: кластер успешно удален
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostConnected:
+                  description: Один из хостов кластера подключен, что запрещает удаление
+                  value:
+                    message: хост computer_1 подключен
+           
+  /clusters/{cluster_name}/connect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    post:
+      operationId: connectClusterHosts
+      summary: Подключить группу хостов кластера
+      description: Подключает указанную группу хостов кластера и возвращает результаты операций в формате Chunked NDJSON
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ClusterConnectionOptions'
+            example:
+              host_names:
+                - computer_1
+                - computer_2
+              key_type: passphrase
+              security_policy: known_hosts
+              passphrase: kto_vzlomaet_tot_durak
+      responses:
+        '200':
+          description: Успешное начало потоковой передачи. Статусы операций - в результатах, код 200 лишь гарантирует, что операции запустились
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                StreamingResults:
+                  description: Потоковая передача. В каждой новой строке - JSON-объект с результатом
+                  value: |
+                    {"cluster_name": "computer_class", "host_name": "computer_1", "code": 200, "message": "указанный хост успешно подключен"}
+                    {"cluster_name": "computer_class", "host_name": "computer_2", "code": 500, "message": "не удалось установить соединение с указанным хостом", "details": "SSH: No route to host"}
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+                IncorrectKeyType:
+                  $ref: '#/components/examples/IncorrectKeyType'
+                IncorrectSecurityPolicy:
+                  $ref: '#/components/examples/IncorrectSecurityPolicy'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostAlreadyConnected:
+                  description: Один из указанных хостов уже подключен
+                  value:
+                    message: хост computer_1 уже подключен
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                StreamingImpossible:
+                  $ref: '#/components/examples/StreamingImpossible'
+
+  /clusters/{cluster_name}/disconnect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    post:
+      operationId: disconnectClusterHosts
+      summary: Отключить группу хостов кластера
+      description: Отключает указанную группу хостов кластера и возвращает результаты операций в формате Chunked NDJSON
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: 
+                - host_names
+              properties:
+                host_names:
+                  type: array
+                  items:
+                    type: string
+                  description: Список имен хостов кластера, которые нужно отключить
+            example:
+              host_names:
+                - computer_1
+                - computer_2
+      responses:
+        '200':
+          description: Успешное начало потоковой передачи. Статусы операций - в результатах, код 200 лишь гарантирует, что операции запустились
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                StreamingResults:
+                  description: Потоковая передача. В каждой новой строке - JSON-объект с результатом
+                  value: |
+                    {"cluster_name": "computer_class", "host_name": "computer_1", "code": 200, "message": "указанный хост успешно отключен"}
+                    {"cluster_name": "computer_class", "host_name": "computer_2", "code": 500, "message": "не удалось отключить указанный хост", "details": "SSH: Connection timeout"}
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnected'
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                StreamingImpossible:
+                  $ref: '#/components/examples/StreamingImpossible'
+
+  /clusters/{cluster_name}/force_disconnect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    post:
+      operationId: forceDisconnectClusterHosts
+      summary: Отключить группу хостов кластера принудительно
+      description: Отключает указанную группу хостов кластера принудительно и возвращает результаты операций в формате Chunked NDJSON. Соединения завершаются некорректно (аварийно обрываются)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: 
+                - host_names
+              properties:
+                host_names:
+                  type: array
+                  items:
+                    type: string
+                  description: Список имен хостов кластера, которые нужно отключить принудительно
+            example:
+              host_names:
+                - computer_1
+                - computer_2
+      responses:
+        '200':
+          description: Успешное начало потоковой передачи. Статусы операций - в результатах, код 200 лишь гарантирует, что операции запустились
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                StreamingResults:
+                  description: Потоковая передача. В каждой новой строке - JSON-объект с результатом
+                  value: |
+                    {"cluster_name": "computer_class", "host_name": "computer_1", "code": 200, "message": "указанный хост успешно отключен принудительно"}
+                    {"cluster_name": "computer_class", "host_name": "computer_1", "code": 200, "message": "указанный хост успешно отключен принудительно"}
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnected'
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                StreamingImpossible:
+                  $ref: '#/components/examples/StreamingImpossible'
+
+  /clusters/{cluster_name}/execute:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    post:
+      operationId: executeOnClusterHosts
+      summary: Выполнить команду на группе хостов кластера
+      description: Выполняет указанную команду на группе хостов кластера и возвращает результаты выполнения в формате Chunked NDJSON
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              ClusterExecutionOptions
+            example:
+              host_names:
+                - computer_1
+                - computer_2
+                - computer_3
+              command: /usr/local/bin/display-data.sh
+              mode: output
+      responses:
+        '200':
+          description: Успешное начало потоковой передачи. Статусы операций - в результатах, код 200 лишь гарантирует, что операции запустились
+          content:
+            application/x-ndjson:
+              schema:
+                $ref: '#/components/schemas/ExecutionResult'
+              examples:
+                StreamingResults:
+                  description: Потоковая передача. В каждой новой строке - JSON-объект с результатом
+                  value: |
+                    {"cluster_name": "computer_class", "host_name": "computer_1", "code": 200, "message": "команда успешно выполнена", "output": "данные вывода команды"}
+                    {"cluster_name": "computer_class", "host_name": "computer_2", "code": 500, "message": "команда завершилась с ошибкой", "details": "Process exited with status 2", "output": "Access denied"}
+                    {"cluster_name": "computer_class", "host_name": "computer_2", "code": 500, "message": "не удалось начать выполнение команды", "details": "SSH: No route to host"}
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnected'
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                StreamingImpossible:
+                  $ref: '#/components/examples/StreamingImpossible'
+
+  /clusters/{cluster_name}/hosts:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+
+    get:
+      operationId: getClusterHosts
+      summary: Получить список хостов кластера
+      description: Возвращает массив имён хостов, зарегистрированных в кластере
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+              examples:
+                Success:
+                  description: Предоставлен список зарегистрированных хостов
+                  value:
+                    - computer_1
+                    - computer_2
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+
+    post:
+      operationId: createHost
+      summary: Создать хост
+      description: Создает хост с заданными параметрами
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostOptions'
+            example:
+              host_name: "computer_1"
+              address: "192.168.100.103:22"
+              user: "root"
+              key: "/home/user/.ssh/id_rsa"
+      responses:
+        '201':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Success:
+                  description: Хост успешно создан
+                  value:
+                    message: хост успешно создан 
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+            description: Ресурс не найден
+            content:
+              application/json:
+                schema:
+                  $ref: '#/components/schemas/Response'
+                examples:
+                  ClusterNotFound:
+                    $ref: '#/components/examples/ClusterNotFound'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostExists:
+                  description: Указано имя хоста, уже зарегистрированного в кластере
+                  value:
+                    message: хост с указанным именем уже присутствует в кластере
+
+  /clusters/{cluster_name}/hosts/{host_name}:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+      - name: host_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_1
+
+    get:
+      operationId: getHostData
+      summary: Получить информацию о хосте
+      description: Возвращает данные хоста и его состояние
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HostData'
+              examples:
+                Success:
+                  description: Предоставлены данные хоста
+                  value:
+                    computer_1:
+                      address: '192.168.100.103:22'
+                      user: 'student-1'
+                      key: '/home/max/.ssh/class_computers_key'
+                      connected: true        
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+
+    delete:
+      operationId: deleteHost
+      summary: Безвозвратно удалить хост
+      description: Полностью удаляет хост, если он не подключен
+      responses:
+        '200':
+          description: Успешное удаление
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Success:
+                  value:
+                    message: хост успешно удален
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostConnected:
+                  description: Указанный хост подключен, что запрещает удаление
+                  value:
+                    message: указанный хост подключен
+
+  /clusters/{cluster_name}/hosts/{host_name}/connect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+      - name: host_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_1
+
+    post:
+      operationId: connectHost
+      summary: Подключить хост
+      description: Подключает указанный хост и возвращает результат операции
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HostConnectionOptions'
+            example:
+              key_type: passphrase
+              security_policy: known_hosts
+              passphrase: kto_vzlomaet_tot_durak
+      responses:
+        '200':
+          description: Успешная передача результата. Статус операции - в результате, код 200 лишь гарантирует, что прислан ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                Success:
+                  description: Успешное подключение
+                  value: 
+                    code: 200
+                    message: указанный хост успешно подключен
+                Error:
+                  description: Критическая ошибка
+                  value: 
+                    code: 500
+                    message: не удалось установить соединение с указанным хостом
+                    details: "SSH: Connection timeout"
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+                IncorrectKeyType:
+                  $ref: '#/components/examples/IncorrectKeyType'
+                IncorrectSecurityPolicy:
+                  $ref: '#/components/examples/IncorrectSecurityPolicy'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostAlreadyConnected:
+                  description: Указанный хост уже подключен
+                  value:
+                    message: указанный хост уже подключен
+
+  /clusters/{cluster_name}/hosts/{host_name}/disconnect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+      - name: host_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_1
+
+    post:
+      operationId: disconnectHost
+      summary: Отключить хост
+      description: Отключает указанный хост и возвращает результат операции
+      responses:
+        '200':
+          description: Успешная передача результата. Статус операции - в результате, код 200 лишь гарантирует, что прислан ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                Success:
+                  description: Успешное отключение
+                  value: 
+                    code: 200
+                    message: указанный хост успешно отключен
+                Error:
+                  description: Критическая ошибка
+                  value: 
+                    code: 500
+                    message: не удалось отключить указанный хост
+                    details: "SSH: Broken pipe"
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnectedWithoutName'
+
+  /clusters/{cluster_name}/hosts/{host_name}/force_disconnect:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+      - name: host_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_1
+
+    post:
+      operationId: forceDisconnectHost
+      summary: Принудительно отключить хост
+      description: Принудительно отключает указанный хост и возвращает результат операции. Соединение завершается некорректно (аварийно обрывается)
+      responses:
+        '200':
+          description: Успешная передача результата. 
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionResult'
+              examples:
+                Success:
+                  description: Успешное отключение
+                  value: 
+                    code: 200
+                    message: указанный хост успешно отключен принудительно
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnectedWithoutName'
+
+  /clusters/{cluster_name}/hosts/{host_name}/execute:
+    parameters:
+      - name: cluster_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_class
+      - name: host_name
+        in: path
+        required: true
+        schema:
+          type: string
+        example: computer_1
+
+    post:
+      operationId: executeOnHost
+      summary: Выполнить команду на хосте
+      description: Выполняет указанную команду на хосте и возвращает результат выполнения
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              HostExecutionOptions
+            example:
+              command: /usr/local/bin/display-data.sh
+              mode: output
+      responses:
+        '200':
+          description: Успешная передача результата. Статус операции - в результате, код 200 лишь гарантирует, что прислан ответ
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExecutionResult'
+              examples:
+                Success:
+                  value:
+                    code: 200
+                    message: команда успешно выполнена
+                    output: результат выполнения
+                CommandError:
+                  value:
+                    code: 500
+                    message: команда завершилась с ошибкой
+                    details: Process exited with status 2
+                    output: Access denied
+                InternalError:
+                  value:
+                    code: 500
+                    message: не удалось начать выполнение команды
+                    details: "SSH: No route to host"
+        '400':
+          description: Некорректный запрос
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                InvalidBody:
+                  $ref: '#/components/examples/InvalidBody'
+                MissingData:
+                  $ref: '#/components/examples/MissingData'
+        '404':
+          description: Ресурс не найден
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                ClusterNotFound:
+                  $ref: '#/components/examples/ClusterNotFound'
+                HostNotFound:
+                  $ref: '#/components/examples/HostNotFoundWithoutName'
+        '409':
+          description: Запрос вызвал противоречие
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                HostNotConnected:
+                  $ref: '#/components/examples/HostNotConnectedWithoutName'
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                StreamingImpossible:
+                  $ref: '#/components/examples/StreamingImpossible'
+
+  /save_hosts_parameters:
+    post:
+      operationId: saveHostsParameters
+      summary: Сохранить параметры хостов
+      description: Сохраняет параметры хостов в файл с учетом изменений, произведенных в процессе работы ядра
+      responses:
+        '200':
+          description: Успех
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Success:
+                  description: Параметры хостов записаны в файл
+                  value:
+                    message: параметры хостов успешно сохранены
+        '500':
+          description: Критическая ошибка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Response'
+              examples:
+                Error:
+                  description: Критическая ошибка при выполнении операции
+                  value:
+                    message: не удалось записать изменения в файл параметров хостов
+                    details: "Unable to open hosts_parameters.json: permission denied"
+        
+    
+components:
+  schemas:
+    Response:
+      type: object
+      required: 
+        - message
+      properties:
+        message:
+          type: string
+          description: Общее описание результата операции
+        details:
+          type: string
+          description: Технические детали, указываемые при критической ошибке
+
+    HostData:
+      type: object
+      required: 
+        - address
+        - user
+        - key
+        - connected
+      properties:
+        address:
+          type: string
+          description: IP-адрес хоста в сети с портом SSH-сервера
+        user:
+          type: string
+          description: Пользователь для подключения по SSH
+        key:
+          type: string
+          description: Путь к SSH-ключу на компьютере, где развернуто ядро
+        connected:
+          type: boolean
+          description: Подключен ли хост
+      example:
+        address: "192.168.100.103:22"
+        user: "root"
+        key: "/home/user/.ssh/id_rsa"
+        connected: true
+
+    ClusterData:
+      type: object
+      additionalProperties:
+        $ref: '#/components/schemas/HostData'
+      example:
+        computer_1:
+          address: "192.168.100.103:22"
+          user: "root"
+          key: "/home/user/.ssh/id_rsa"
+          connected: true
+        computer_2:
+          address: "192.168.100.104:22"
+          user: "root"
+          key: "/home/user/.ssh/id_rsa"
+          connected: true
+
+    HostOptions:
+      type: object
+      required: 
+        - host_name
+        - address
+        - user
+        - key
+      properties:
+        host_name:
+          type: string
+          description: Имя хоста
+        address:
+          type: string
+          description: IP-адрес хоста в сети с портом SSH-сервера
+        user:
+          type: string
+          description: Пользователь для подключения по SSH
+        key:
+          type: string
+          description: Путь к SSH-ключу на компьютере, где развернуто ядро
+      example:
+        host_name: "computer_1"
+        address: "192.168.100.103:22"
+        user: "root"
+        key: "/home/user/.ssh/id_rsa"
+    
+    HostConnectionOptions:
+      type: object
+      required: 
+        - key_type
+        - security_policy
+      properties:
+        key_type:
+          type: string
+          enum:
+            - insecure
+            - passphrase
+            - agent
+          description:
+            Способ получения ключа
+        security_policy:
+          type: string
+          enum:
+            - insecure
+            - known_hosts
+          description:
+            Политика защиты от MITM-атак
+        passphrase:
+          type: string
+          description:
+            Парольная фраза ключа
+      example:
+        key_type: passphrase
+        security_policy: known_hosts
+        passphrase: kto_vzlomaet_tot_durak
+
+    ClusterConnectionOptions:
+      type: object
+      required: 
+        - host_names
+        - key_type
+        - security_policy
+      properties:
+        host_names:
+          type: array
+          items:
+            type: string
+          description: Список имен хостов кластера, которые нужно подключить
+        key_type:
+          type: string
+          enum:
+            - insecure
+            - passphrase
+            - agent
+          description:
+            Способ получения ключа
+        security_policy:
+          type: string
+          enum:
+            - insecure
+            - known_hosts
+          description:
+            Политика защиты от MITM-атак
+        passphrase:
+          type: string
+          description:
+            Парольная фраза ключа
+      example:
+        host_names:
+          - computer_1
+          - computer_2
+        key_type: passphrase
+        security_policy: known_hosts
+        passphrase: kto_vzlomaet_tot_durak
+    
+    HostExecutionOptions:
+      type: object
+      required: 
+        - command
+        - mode
+      properties:
+        command:
+          type: string
+          description:
+            Команда, которую нужно выполнить
+        mode:
+          type: string
+          enum:
+            - launch
+            - wait
+            - output
+          description:
+            Режим выполнения команды
+      example:
+        command: /usr/local/bin/display-data.sh
+        mode: "output"
+
+    ClusterExecutionOptions:
+      type: object
+      required: 
+        - host_names
+        - command
+      properties:
+        host_names:
+          type: array
+          items:
+            type: string
+          description: Список имен хостов кластера, на которых нужно выполнить команду
+        command:
+          type: string
+          description:
+            Команда, которую нужно выполнить]
+        mode:
+          type: string
+          enum:
+            - launch
+            - wait
+            - output
+          description:
+            Режим выполнения команды
+      example:
+        host_names:
+          - computer_1
+          - computer_2
+        command: /usr/local/bin/display-data.sh
+        mode: output
+    
+    ConnectionResult:
+        type: object
+        required: 
+          - code
+          - message
+        properties:
+          cluster_name:
+            type: string
+            description: Имя кластера, в котором находится хост (только при множественных операциях)
+          host_name:
+            type: string
+            description: Имя хоста, результат операции которого описывается (только при множественных операциях)
+          code:
+            type: integer
+            description: HTTP-код, описывающий результат операции 
+          message:
+            type: string
+            description: Общее описание результата операции
+          details:
+            type: string
+            description: Технические детали (только при критических ошибках)
+        example:
+          cluster_name: computer_class
+          host_name: computer_1
+          code: 200
+          message: указанный хост успешно подключен
+    
+    ExecutionResult:
+        type: object
+        required: 
+          - code
+          - message
+        properties:
+          cluster_name:
+            type: string
+            description: Имя кластера, в котором находится хост (только при множественных операциях)
+          host_name:
+            type: string
+            description: Имя хоста, результат выполнения команды которого описывается (только при множественных операциях)
+          code:
+            type: integer
+            description: HTTP-код, описывающий результат операции
+          message:
+            type: string
+            description: Общее описание результата команды
+          details:
+            type: string
+            description: Технические детали (только при критических ошибках)
+          output:
+            type: string
+            description: Непосредственно вывод выполненной команды (только в режиме output)
+        example:
+          cluster_name: computer_class
+          host_name: computer_1
+          code: 200
+          message: команда успешно выполнена
+          output: результат выполнения
+
+  examples:
+    ClusterNotFound:
+      description: Указан несуществующий кластер
+      value:
+        message: указанный кластер не найден
+
+    HostNotFound:
+      description: Указан несуществующий хост
+      value:
+        message: хост computer_1 не найден в указанном кластере
+        
+    HostNotFoundWithoutName:
+      description: Указан несуществующий хост
+      value:
+        message: указанный хост не найден в кластере
+
+    HostNotConnected:
+      description: Один из указанных хостов не подключен
+      value:
+        message: хост computer_1 не подключен
+    
+    HostNotConnectedWithoutName:
+      description: Указанный хост не подключен
+      value:
+        message: указанный хост не подключен
+
+    InvalidBody:
+      description: В теле запроса предоставлен некорректный JSON-объект
+      value:
+        message: не удалось обработать содержимое тела запроса
+
+    MissingData:
+      description: В запросе отсутствуют некоторые из указанных параметров
+      value:
+        message: в запросе отсутствуют необходимые данные
+
+    IncorrectKeyType:
+      description: В параметрах подключения указан неверный метод получения ключа
+      value:
+        message: указан неверный метод получения ключа
+
+    IncorrectSecurityPolicy:
+      description: В параметрах подключения указана неверная политика безопасности
+      value:
+        message: указана неверная политика безопасности
+
+    StreamingImpossible:
+      description: Критическая ошибка. Невозможно начать передачу результатов в потоковом режиме
+      value:
+        message: потоковая передача результатов невозможна
