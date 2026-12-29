@@ -1,0 +1,11 @@
+{
+    "socket": {
+        "path": "/path/to/socket/socket_name.sock"
+    },
+    "hosts_parameters": {
+        "path": "/path/to/configs/hosts_parameters.json"
+    },
+    "security": {
+        "known_hosts_path": "/path/to/file/known_hosts"
+    }
+}
